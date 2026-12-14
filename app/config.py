@@ -26,10 +26,6 @@ class Settings(BaseSettings):
 
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    langsmith_tracing: bool = False
-    langsmith_api_key: str = ""
-    langsmith_project: str = "intellisupport-ai"
-
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
@@ -49,24 +45,11 @@ class Settings(BaseSettings):
     def llm_configured(self) -> bool:
         return bool(self.genai_base_url and self.genai_api_key and self.genai_model)
 
-    def configure_langsmith(self) -> None:
-        import os
-
-        if not self.langsmith_tracing or not self.langsmith_api_key:
-            return
-        os.environ.setdefault("LANGSMITH_TRACING", "true")
-        os.environ.setdefault("LANGCHAIN_TRACING_V2", "true")
-        os.environ.setdefault("LANGSMITH_API_KEY", self.langsmith_api_key)
-        os.environ.setdefault("LANGCHAIN_API_KEY", self.langsmith_api_key)
-        os.environ.setdefault("LANGSMITH_PROJECT", self.langsmith_project)
-        os.environ.setdefault("LANGCHAIN_PROJECT", self.langsmith_project)
-
 
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
     settings.prepare_directories()
-    settings.configure_langsmith()
     return settings
 
 

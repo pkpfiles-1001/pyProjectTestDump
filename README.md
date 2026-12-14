@@ -19,7 +19,6 @@ The project implements the requirements in `brdMain.docx` and `IntelliSupport_AI
 - Human approval middleware that pauses `approve_replacement`
 - Approve, edit and reject flows with audit records
 - LangGraph SQLite checkpoints so pending approvals survive restarts
-- Optional LangSmith tracing for agent, tool and retrieval activity
 
 ## Architecture
 
@@ -44,8 +43,6 @@ FastAPI + Pydantic
      |     |
      |     |-- HumanInTheLoopMiddleware
      |     |-- LangGraph SQLite checkpointer
-     |
-     |-- LangSmith traces (optional)
 ```
 
 ## Tech stack
@@ -59,7 +56,6 @@ FastAPI + Pydantic
 | RAG | PyPDFLoader, recursive text splitter, Sentence Transformers, ChromaDB |
 | Human approval | `HumanInTheLoopMiddleware`, LangGraph SQLite checkpointer |
 | Frontend | React, TypeScript, Vite |
-| Observability | LangSmith (optional) |
 | Runtime | Python 3.11, `uv`, Node.js |
 
 ## Requirements
@@ -91,14 +87,6 @@ GENAI_API_KEY=your-api-key
 GENAI_MODEL=gemini-4-neon
 
 MANAGER_API_KEY=manager-demo-key
-```
-
-Optional tracing:
-
-```env
-LANGSMITH_TRACING=true
-LANGSMITH_API_KEY=your-langsmith-key
-LANGSMITH_PROJECT=intellisupport-ai
 ```
 
 `.env` is gitignored. Never commit real keys.
@@ -160,9 +148,6 @@ Then restart the backend. FastAPI serves `frontend/dist` at <http://localhost:80
 | `GENAI_API_KEY` | Gateway API key |
 | `GENAI_MODEL` | Chat model name, for example `gemini-4-neon` |
 | `MANAGER_API_KEY` | Manager key for document uploads and approval actions |
-| `LANGSMITH_TRACING` | Enable LangSmith tracing with `true` |
-| `LANGSMITH_API_KEY` | LangSmith API key |
-| `LANGSMITH_PROJECT` | LangSmith project name |
 | `DATABASE_URL` | SQLite URL, default `sqlite:///data/intellisupport.db` |
 | `CHROMA_DIR` | Chroma persistence directory, default `data/chroma_db` |
 | `UPLOAD_DIR` | Uploaded PDF directory, default `documents/uploads` |
@@ -299,7 +284,6 @@ documents/uploads/     Uploaded policy PDFs (gitignored)
 | Uploaded policy PDFs | `documents/uploads/` |
 | Embeddings and chunk metadata | `data/chroma_db/` |
 | Paused agent threads | `data/checkpoints.db` |
-| Agent traces | LangSmith, when enabled |
 
 ## Testing and checks
 
@@ -345,7 +329,6 @@ This is an educational sprint MVP, not a production deployment.
 - Manager access uses a shared API key, not role-based accounts.
 - Payments, refunds, inventory, shipping and notifications are out of scope.
 - SQLite and local Chroma storage are intended for local demonstration.
-- LangSmith tracing is optional and should not receive production personal data.
 
 ## References
 

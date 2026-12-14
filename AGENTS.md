@@ -25,6 +25,7 @@ Source BRDs (in repository root):
   - `GENAI_MODEL=gemini-4-neon`
 - RAG: `PyPDFLoader` → recursive splitter → `sentence-transformers/all-MiniLM-L6-v2` → ChromaDB.
 - Human approval: `HumanInTheLoopMiddleware` with `interrupt_mode="per_call"` and a LangGraph `SqliteSaver` checkpointer.
+- Observability: LangSmith integration was removed at user request. The `langsmith` package remains installed only as a transitive dependency of `langchain-core`; no tracing is configured or used.
 - Keep the feature set focused on the BRD. Do not add payments, fulfillment, real auth, etc.
 - UI should be polished enough to impress the SME, but do not overbuild beyond the BRD.
 
@@ -36,6 +37,7 @@ The user will provide the real GENAI API key later. Do not commit any real key.
 - React frontend is implemented and builds successfully.
 - `frontend/dist` has been built.
 - `README.md` exists with setup and run instructions.
+- LangSmith integration has been removed from app config, dependencies, `.env.example`, tests and docs. The `langsmith` package remains installed only transitively through `langchain-core`.
 - `.env` does **not** exist yet. `.env.example` is present.
 - No commit has been made for the implementation. `git status` shows the whole project as untracked. Do not commit unless the user asks.
 - Backend tests:
@@ -43,6 +45,7 @@ The user will provide the real GENAI API key later. Do not commit any real key.
   - The 3 failures were all in `tests/test_documents_rag.py` due to a helper bug: `make_pdf()` returned a string instead of a `Path`.
   - That helper bug has been fixed, but the test suite has **not** been rerun successfully since.
   - The follow-up run hung because of the RAG lock deadlock described below.
+- Post-LangSmith-removal checks: `ruff` passes, and the 9 non-RAG tests pass. RAG tests were not rerun because the deadlock below is still present.
 
 ## Critical blocker to fix first
 
@@ -246,7 +249,6 @@ The current customer ID is supplied through `SupportContext`; tools enforce owne
 
 - `ChatOpenAI` is configured with `use_responses_api=False` for compatibility with the provided OpenAI-compatible gateway.
 - If `GENAI_*` is not configured, chat returns `503`.
-- LangSmith is optional and configured through environment variables.
 
 ### Test setup
 
@@ -263,9 +265,6 @@ The current customer ID is supplied through `SupportContext`; tools enforce owne
 | `GENAI_API_KEY` | Gateway API key |
 | `GENAI_MODEL` | Model name, currently `gemini-4-neon` |
 | `MANAGER_API_KEY` | Manager authorization key |
-| `LANGSMITH_TRACING` | Enable LangSmith with `true` |
-| `LANGSMITH_API_KEY` | LangSmith API key |
-| `LANGSMITH_PROJECT` | LangSmith project |
 | `DATABASE_URL` | Default `sqlite:///data/intellisupport.db` |
 | `CHROMA_DIR` | Default `data/chroma_db` |
 | `UPLOAD_DIR` | Default `documents/uploads` |

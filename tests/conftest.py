@@ -13,7 +13,6 @@ os.environ["MANAGER_API_KEY"] = "test-manager-key"
 os.environ["GENAI_BASE_URL"] = ""
 os.environ["GENAI_API_KEY"] = ""
 os.environ["GENAI_MODEL"] = "gemini-4-neon"
-os.environ["LANGSMITH_TRACING"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
