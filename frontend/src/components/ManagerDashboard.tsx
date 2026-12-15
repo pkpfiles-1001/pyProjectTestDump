@@ -335,7 +335,7 @@ export function ManagerDashboard({ notify }: Props) {
           <div className="panel-head">
             <div>
               <h2>Policy library</h2>
-              <p>PDFs are chunked, embedded and stored in ChromaDB.</p>
+              <p>PDFs are split into searchable text chunks and indexed locally with SQLite FTS5 and BM25.</p>
             </div>
             <button
               type="button"

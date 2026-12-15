@@ -56,7 +56,18 @@ export default function App() {
     setView(next);
   };
 
-  const agentReady = Boolean(health?.llm_configured);
+  const apiConnected = Boolean(health) && !healthError;
+  const agentReady = apiConnected && Boolean(health?.llm_configured);
+  const apiStatus = healthError ? "offline" : apiConnected ? "online" : "warning";
+  const agentStatus = agentReady ? "online" : healthError || health ? "offline" : "warning";
+  const apiLabel = healthError ? "API offline" : apiConnected ? "API connected" : "API checking";
+  const agentLabel = agentReady
+    ? "Agent ready"
+    : healthError
+      ? "Agent offline"
+      : health
+        ? "Agent key needed"
+        : "Agent checking";
 
   return (
     <div className="app-shell">
@@ -116,14 +127,14 @@ export default function App() {
 
         <div className="sidebar-status">
           <div className="status-line">
-            <span className={`status-dot ${healthError ? "offline" : "online"}`} />
+            <span className={`status-dot ${apiStatus}`} />
             <Activity size={14} />
-            <span>{healthError ? "API offline" : "API connected"}</span>
+            <span>{apiLabel}</span>
           </div>
           <div className="status-line">
-            <span className={`status-dot ${agentReady ? "online" : "warning"}`} />
+            <span className={`status-dot ${agentStatus}`} />
             <Bot size={14} />
-            <span>{agentReady ? "Agent ready" : "Agent key needed"}</span>
+            <span>{agentLabel}</span>
           </div>
         </div>
 
