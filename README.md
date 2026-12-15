@@ -88,6 +88,11 @@ MANAGER_API_KEY=manager-demo-key
 
 ### 2. Install Python dependencies
 
+Install uv if not there
+```powershell
+winget install astral-sh.uv
+```
+
 From the repository root:
 
 ```powershell

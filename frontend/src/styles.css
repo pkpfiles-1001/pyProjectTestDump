@@ -1840,6 +1840,15 @@ button {
   min-height: 280px;
   padding-right: 4px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: rgba(125, 211, 252, 0.62) rgba(148, 163, 184, 0.08);
+  scrollbar-width: thin;
+}
+
+.approval-list::-webkit-scrollbar-thumb {
+  background: rgba(125, 211, 252, 0.62);
+  background-clip: content-box;
 }
 
 .approval-card {
@@ -1848,7 +1857,7 @@ button {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid rgba(148, 163, 184, 0.12);
   border-radius: 18px;
   background: linear-gradient(180deg, rgba(148, 163, 184, 0.055), rgba(148, 163, 184, 0.025));
@@ -2023,10 +2032,15 @@ button {
 }
 
 .approval-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 12px;
+  padding-bottom: 6px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.88), rgba(15, 23, 42, 0.98));
   border-top: 1px solid rgba(148, 163, 184, 0.1);
 }
 
@@ -2397,7 +2411,8 @@ button {
   }
 
   .approval-list {
-    max-height: none;
+    max-height: 60vh;
+    min-height: min(180px, 25vh);
   }
 
   .suggestion-grid {
