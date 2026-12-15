@@ -4,7 +4,12 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Customer, Ticket
-from app.schemas import TicketCreate, TicketOut, TicketStatus, TicketUpdate
+from app.schemas import TicketCloseRequest, TicketCreate, TicketOut, TicketStatus, TicketUpdate
+from app.services.tickets import (
+    TicketNotClosableError,
+    TicketNotFoundError,
+    close_customer_ticket,
+)
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
@@ -45,6 +50,18 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)) -> Ticket:
     if ticket is None:
         raise HTTPException(status_code=404, detail="Ticket not found.")
     return ticket
+
+
+@router.post("/{ticket_id}/close", response_model=TicketOut)
+def close_ticket(
+    ticket_id: int, payload: TicketCloseRequest, db: Session = Depends(get_db)
+) -> Ticket:
+    try:
+        return close_customer_ticket(db, payload.customer_id, ticket_id)
+    except TicketNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Ticket not found for this customer.") from exc
+    except TicketNotClosableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.patch("/{ticket_id}", response_model=TicketOut)

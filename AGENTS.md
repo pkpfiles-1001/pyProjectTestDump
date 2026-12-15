@@ -117,16 +117,20 @@ app/
     agent.py       Agent tools, dynamic prompt, LLM, checkpointer
     rag.py         PDF ingestion and local SQLite FTS5/BM25 retrieval
     approvals.py   Approval validation and resume logic
+  tickets.py     Customer-owned ticket closure rules
 ```
 
 ### Agent tools
 
 - `get_ticket_status(ticket_id)`
 - `create_ticket(subject, description)`
+- `close_ticket(ticket_id)`
 - `search_warranty_policy(query)`
 - `approve_replacement(ticket_id, customer_id, justification)`
 
 The current customer ID is supplied through `SupportContext`; tools enforce ownership server-side.
+Ticket closure requires explicit customer intent and is limited to open or in-progress tickets
+without a pending replacement approval.
 
 ### Human-in-the-loop behavior
 

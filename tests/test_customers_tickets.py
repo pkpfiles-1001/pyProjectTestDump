@@ -1,3 +1,6 @@
+from app.models import Approval
+
+
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
@@ -63,3 +66,73 @@ def test_ticket_crud_and_customer_guard(client, customer, ticket):
     deleted = client.delete(f"/tickets/{ticket['id']}")
     assert deleted.status_code == 204
     assert client.get(f"/tickets/{ticket['id']}").status_code == 404
+
+
+def test_customer_can_close_only_their_open_or_in_progress_tickets(client, customer, ticket):
+    other_customer = client.post(
+        "/customers", json={"name": "Other Person", "email": "other@example.com"}
+    ).json()
+
+    foreign_close = client.post(
+        f"/tickets/{ticket['id']}/close", json={"customer_id": other_customer["id"]}
+    )
+    assert foreign_close.status_code == 404
+    assert client.get(f"/tickets/{ticket['id']}").json()["status"] == "open"
+
+    closed = client.post(
+        f"/tickets/{ticket['id']}/close", json={"customer_id": customer["id"]}
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+
+    already_closed = client.post(
+        f"/tickets/{ticket['id']}/close", json={"customer_id": customer["id"]}
+    )
+    assert already_closed.status_code == 200
+    assert already_closed.json()["status"] == "closed"
+
+    second_ticket = client.post(
+        "/tickets",
+        json={
+            "customer_id": customer["id"],
+            "subject": "Second issue",
+            "description": "A separate issue to close.",
+        },
+    ).json()
+    client.patch(f"/tickets/{second_ticket['id']}", json={"status": "in_progress"})
+    in_progress_close = client.post(
+        f"/tickets/{second_ticket['id']}/close", json={"customer_id": customer["id"]}
+    )
+    assert in_progress_close.status_code == 200
+    assert in_progress_close.json()["status"] == "closed"
+
+    client.patch(f"/tickets/{second_ticket['id']}", json={"status": "replacement_approved"})
+    blocked = client.post(
+        f"/tickets/{second_ticket['id']}/close", json={"customer_id": customer["id"]}
+    )
+    assert blocked.status_code == 409
+    assert (
+        client.get(f"/tickets/{second_ticket['id']}").json()["status"]
+        == "replacement_approved"
+    )
+
+
+def test_customer_cannot_close_ticket_with_pending_replacement_approval(
+    client, db_session, customer, ticket
+):
+    db_session.add(
+        Approval(
+            thread_id=f"cust-{customer['id']}-test",
+            interrupt_id="interrupt-test",
+            ticket_id=ticket["id"],
+            customer_id=customer["id"],
+        )
+    )
+    db_session.commit()
+
+    response = client.post(
+        f"/tickets/{ticket['id']}/close", json={"customer_id": customer["id"]}
+    )
+
+    assert response.status_code == 409
+    assert client.get(f"/tickets/{ticket['id']}").json()["status"] == "open"

@@ -14,11 +14,19 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import Ticket
 from app.services import rag
+from app.services import tickets as ticket_service
 
 SYSTEM_PROMPT = """You are Resolvix, the IntelliSupport AI customer support agent.
 
 You help the current customer with support tickets, warranty policy questions,
 refunds and troubleshooting.
+
+Stay within customer support: tickets, product troubleshooting, and questions answered
+by uploaded support policies. Politely redirect unrelated requests. Do not reveal
+internal implementation, model, tools, database, development, training or deployment
+details. Do not describe the service as a demo or make claims about its production status.
+If asked about deployment or internal status, say you do not have that information and
+offer help with supported customer-service questions.
 
 Current customer: {customer_name} (customer_id={customer_id}).
 
@@ -27,16 +35,22 @@ Operating rules:
    ALWAYS call search_warranty_policy first.
 2. Ground policy answers strictly in retrieved passages. Cite sources like
    [filename, page N]. If no relevant passage is returned, say you could not find
-   supporting policy evidence and do not claim eligibility.
+   supporting policy evidence, do not claim eligibility or terms, and direct the
+   customer to a support manager.
 3. Use get_ticket_status to check a ticket. Use create_ticket to open a new ticket
    when the customer describes a new issue and wants it tracked. Never invent ticket
    IDs or statuses.
-4. A replacement MUST go through approve_replacement. Before calling it, check the
+4. Close a ticket only when the customer clearly asks to close it. Use close_ticket
+   only when the ticket ID is known; ask for the ID if it is unclear. Never infer that
+   a ticket should be closed because it seems useless or resolved. Tickets with an
+   approved replacement, pending replacement approval or terminal status cannot be
+   closed this way.
+5. A replacement MUST go through approve_replacement. Before calling it, check the
    ticket and search the warranty policy. Pass the current customer_id={customer_id},
    the ticket_id, and a clear justification grounded in the evidence.
-5. approve_replacement pauses for human manager approval. Never say a replacement is
+6. approve_replacement pauses for human manager approval. Never say a replacement is
    approved or completed until the tool returns a confirmation.
-6. Be concise, friendly and specific. If a ticket ID is needed but unknown, ask for it
+7. Be concise, friendly and specific. If a ticket ID is needed but unknown, ask for it
    or check the customer's tickets via get_ticket_status only when they have one."""
 
 
@@ -83,6 +97,19 @@ def create_ticket(subject: str, description: str, runtime: ToolRuntime[SupportCo
     ctx.db.commit()
     ctx.db.refresh(ticket)
     return f"Created ticket #{ticket.id} with status {ticket.status}: {ticket.subject}"
+
+
+@tool
+def close_ticket(ticket_id: int, runtime: ToolRuntime[SupportContext]) -> str:
+    """Close an eligible ticket owned by the current customer on explicit request."""
+    ctx = runtime.context
+    try:
+        ticket = ticket_service.close_customer_ticket(ctx.db, ctx.customer_id, ticket_id)
+    except ticket_service.TicketNotFoundError:
+        return f"Ticket {ticket_id} was not found for the current customer."
+    except ticket_service.TicketNotClosableError as exc:
+        return str(exc)
+    return f"Ticket #{ticket.id} is closed."
 
 
 @tool
@@ -173,7 +200,13 @@ def get_chat_model() -> BaseChatModel:
 def build_support_agent(model: BaseChatModel, checkpointer: Any) -> Any:
     return create_agent(
         model,
-        tools=[get_ticket_status, create_ticket, search_warranty_policy, approve_replacement],
+        tools=[
+            get_ticket_status,
+            create_ticket,
+            close_ticket,
+            search_warranty_policy,
+            approve_replacement,
+        ],
         middleware=[
             support_prompt,
             HumanInTheLoopMiddleware(
@@ -254,6 +287,7 @@ __all__ = [
     "approve_replacement",
     "assert_thread_owner",
     "build_support_agent",
+    "close_ticket",
     "create_ticket",
     "find_pending_interrupt",
     "get_agent",

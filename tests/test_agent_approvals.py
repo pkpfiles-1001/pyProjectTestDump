@@ -210,3 +210,66 @@ def test_history_rejects_other_customer(client, customer, ticket, monkeypatch):
         f"/chat/{body['thread_id']}/history", params={"customer_id": other["id"]}
     )
     assert response.status_code == 403
+
+
+def test_agent_closes_ticket_after_explicit_customer_request(client, customer, ticket, monkeypatch):
+    fake_agent = make_agent(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "close_ticket",
+                        "args": {"ticket_id": ticket["id"]},
+                        "id": "call_close_1",
+                    }
+                ],
+            ),
+            AIMessage(content=f"Ticket #{ticket['id']} is closed."),
+        ]
+    )
+    monkeypatch.setattr(agent_service, "_agent", fake_agent)
+
+    response = client.post(
+        "/chat",
+        json={
+            "customer_id": customer["id"],
+            "message": f"Please close ticket #{ticket['id']}; I no longer need help.",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert client.get(f"/tickets/{ticket['id']}").json()["status"] == "closed"
+
+
+def test_agent_cannot_close_another_customers_ticket(client, customer, ticket, monkeypatch):
+    fake_agent = make_agent(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "close_ticket",
+                        "args": {"ticket_id": ticket["id"]},
+                        "id": "call_close_2",
+                    }
+                ],
+            ),
+            AIMessage(content="That ticket was not found for your account."),
+        ]
+    )
+    monkeypatch.setattr(agent_service, "_agent", fake_agent)
+    other_customer = client.post(
+        "/customers", json={"name": "Other Person", "email": "other@example.com"}
+    ).json()
+
+    response = client.post(
+        "/chat",
+        json={
+            "customer_id": other_customer["id"],
+            "message": f"Please close ticket #{ticket['id']}.",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert client.get(f"/tickets/{ticket['id']}").json()["status"] == "open"

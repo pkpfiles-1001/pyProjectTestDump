@@ -11,11 +11,12 @@ The project implements the requirements in `brdMain.docx` and `IntelliSupport_AI
 ## Features
 
 - Customer and ticket CRUD APIs with validation
-- Customer dashboard for tickets, status tracking and AI chat
+- Customer dashboard for tickets, status tracking, AI chat and ticket closure
+- Close open or in-progress tickets from the dashboard or by explicitly asking the agent
 - Manager dashboard for PDF uploads and replacement approvals
 - PDF ingestion with page-aware chunking
 - Local SQLite FTS5 policy search ranked with BM25; no embedding model downloads
-- LangChain tool-calling agent with four tools
+- LangChain tool-calling agent with five tools
 - Human approval middleware that pauses `approve_replacement`
 - Approve, edit and reject flows with audit records
 - LangGraph SQLite checkpoints so pending approvals survive restarts
@@ -210,6 +211,7 @@ Manager endpoints require the `X-Manager-Key` header matching `MANAGER_API_KEY`.
 | POST | `/tickets` | Create a ticket |
 | GET | `/tickets` | List tickets, optionally by `customer_id` and `status` |
 | GET | `/tickets/{id}` | Get one ticket |
+| POST | `/tickets/{id}/close` | Close an open or in-progress ticket for the supplied customer |
 | PATCH | `/tickets/{id}` | Update ticket fields or status |
 | DELETE | `/tickets/{id}` | Delete a ticket |
 | POST | `/chat` | Send a message to the agent |
@@ -235,6 +237,11 @@ Manager endpoints require the `X-Manager-Key` header matching `MANAGER_API_KEY`.
 8. FastAPI resumes the same LangGraph thread with a `Command(resume=...)`.
 9. Approved or edited actions execute the tool; rejected actions do not.
 10. The approval record stores the reviewer, decision, notes, edited arguments and final response.
+
+Customers can close their own open or in-progress tickets from the portal, or explicitly
+ask the agent to close a specified ticket. The agent must not infer closure from a ticket
+being unnecessary. Tickets with a pending replacement approval, an approved replacement,
+or a terminal status cannot be closed through this action.
 
 ## Project structure
 
