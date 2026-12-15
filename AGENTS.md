@@ -198,4 +198,4 @@ without a pending replacement approval.
 - Do not replace React with Streamlit.
 - Keep changes focused on the BRD and SME demo.
 - The user prefers concise communication and wants a working, polished sprint project.
-- The next agent should update this file after completing the blocker and verification.
+- `study.md` is the detailed SME study guide; keep it aligned with the implementation when code changes.
