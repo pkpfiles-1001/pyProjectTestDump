@@ -1,49 +1,66 @@
-import threading
+import re
+import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
-from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config import settings
 
-_embeddings: HuggingFaceEmbeddings | None = None
-_vectorstore: Chroma | None = None
-_lock = threading.Lock()
+_STOP_WORDS = {
+    "a",
+    "about",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "can",
+    "does",
+    "for",
+    "from",
+    "how",
+    "i",
+    "in",
+    "is",
+    "it",
+    "my",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "what",
+    "when",
+    "where",
+    "which",
+    "with",
+    "you",
+    "your",
+}
 
 
-def get_embeddings() -> HuggingFaceEmbeddings:
-    global _embeddings
-    if _embeddings is None:
-        with _lock:
-            if _embeddings is None:
-                _embeddings = HuggingFaceEmbeddings(
-                    model=settings.embedding_model,
-                    model_kwargs={"device": "cpu"},
-                    encode_kwargs={"normalize_embeddings": True},
+@contextmanager
+def _policy_index():
+    settings.rag_index_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(settings.rag_index_path)) as connection:
+        with connection:
+            connection.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS policy_chunks USING fts5(
+                    content,
+                    document_id UNINDEXED,
+                    source UNINDEXED,
+                    page UNINDEXED,
+                    chunk_index UNINDEXED
                 )
-    return _embeddings
-
-
-def get_vectorstore() -> Chroma:
-    global _vectorstore
-    if _vectorstore is None:
-        with _lock:
-            if _vectorstore is None:
-                _vectorstore = Chroma(
-                    collection_name="intellisupport_policies",
-                    embedding_function=get_embeddings(),
-                    persist_directory=str(settings.chroma_dir),
-                )
-    return _vectorstore
-
-
-def reset_rag_state() -> None:
-    global _embeddings, _vectorstore
-    _embeddings = None
-    _vectorstore = None
+                """
+            )
+            yield connection
 
 
 def ingest_pdf(path: Path, document_id: int, filename: str) -> int:
@@ -60,51 +77,62 @@ def ingest_pdf(path: Path, document_id: int, filename: str) -> int:
         separators=["\n\n", "\n", ". ", " ", ""],
     )
     chunks = splitter.split_documents(text_pages)
-
-    for index, chunk in enumerate(chunks):
-        page_number = int(chunk.metadata.get("page", 0)) + 1
-        chunk.metadata.update(
-            {
-                "document_id": str(document_id),
-                "source": filename,
-                "page": page_number,
-                "chunk_index": index,
-            }
+    rows = [
+        (
+            chunk.page_content,
+            str(document_id),
+            filename,
+            int(chunk.metadata.get("page", 0)) + 1,
+            index,
         )
+        for index, chunk in enumerate(chunks)
+    ]
 
-    store = get_vectorstore()
-    store.delete(where={"document_id": str(document_id)})
-    ids = [f"doc-{document_id}-chunk-{index}" for index in range(len(chunks))]
-    store.add_documents(chunks, ids=ids)
+    with _policy_index() as connection:
+        connection.execute("DELETE FROM policy_chunks WHERE document_id = ?", (str(document_id),))
+        connection.executemany(
+            """
+            INSERT INTO policy_chunks (content, document_id, source, page, chunk_index)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
     return len(chunks)
 
 
 def delete_document_chunks(document_id: int) -> None:
-    try:
-        get_vectorstore().delete(where={"document_id": str(document_id)})
-    except Exception:
-        pass
+    with _policy_index() as connection:
+        connection.execute("DELETE FROM policy_chunks WHERE document_id = ?", (str(document_id),))
 
 
 def search_policy(query: str, k: int | None = None) -> list[dict[str, Any]]:
-    store = get_vectorstore()
-    try:
-        if store._collection.count() == 0:
-            return []
-    except Exception:
+    terms = [
+        term
+        for term in re.findall(r"[^\W_]+", query.casefold())
+        if len(term) > 2 and term not in _STOP_WORDS
+    ]
+    if not terms:
         return []
 
-    results = store.similarity_search_with_score(query, k=k or settings.rag_top_k)
+    match_query = " OR ".join(f'"{term}"' for term in dict.fromkeys(terms))
+    with _policy_index() as connection:
+        rows = connection.execute(
+            """
+            SELECT content, source, page
+            FROM policy_chunks
+            WHERE policy_chunks MATCH ?
+            ORDER BY bm25(policy_chunks)
+            LIMIT ?
+            """,
+            (match_query, k or settings.rag_top_k),
+        ).fetchall()
+
     citations: list[dict[str, Any]] = []
     seen: set[tuple[str, int | None, str]] = set()
-    for doc, distance in results:
-        if float(distance) > settings.rag_max_distance:
-            continue
-        metadata = doc.metadata or {}
-        snippet = " ".join((doc.page_content or "").split())
-        source = str(metadata.get("source", "policy"))
-        page = metadata.get("page")
-        page = int(page) if isinstance(page, int) else None
+    for content, source, page in rows:
+        snippet = " ".join((content or "").split())
+        source = str(source or "policy")
+        page = int(page) if page is not None else None
         key = (source, page, snippet[:120])
         if key in seen:
             continue
@@ -114,7 +142,6 @@ def search_policy(query: str, k: int | None = None) -> list[dict[str, Any]]:
                 "source": source,
                 "page": page,
                 "snippet": snippet[:700],
-                "score": round(float(distance), 3),
             }
         )
     return citations

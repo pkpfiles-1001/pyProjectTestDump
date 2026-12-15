@@ -17,11 +17,9 @@ class Settings(BaseSettings):
     manager_api_key: str = "manager-demo-key"
 
     database_url: str = "sqlite:///data/intellisupport.db"
-    chroma_dir: Path = Path("data/chroma_db")
+    rag_index_path: Path = Path("data/policy_index.sqlite3")
     upload_dir: Path = Path("documents/uploads")
     checkpoint_path: Path = Path("data/checkpoints.db")
-    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
-    rag_max_distance: float = 1.35
     rag_top_k: int = 4
 
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -38,7 +36,11 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
 
     def prepare_directories(self) -> None:
-        for path in (self.chroma_dir, self.upload_dir, self.checkpoint_path.parent):
+        for path in (
+            self.rag_index_path.parent,
+            self.upload_dir,
+            self.checkpoint_path.parent,
+        ):
             path.mkdir(parents=True, exist_ok=True)
 
     @property

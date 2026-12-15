@@ -23,7 +23,7 @@ Source BRDs (in repository root):
   - `GENAI_BASE_URL`
   - `GENAI_API_KEY`
   - `GENAI_MODEL=gemini-4-neon`
-- RAG: `PyPDFLoader` → recursive splitter → `sentence-transformers/all-MiniLM-L6-v2` → ChromaDB.
+- RAG: `PyPDFLoader` → recursive splitter → local SQLite FTS5 with BM25 ranking. No embeddings or external retrieval service.
 - Human approval: `HumanInTheLoopMiddleware` with `interrupt_mode="per_call"` and a LangGraph `SqliteSaver` checkpointer.
 - Observability: LangSmith integration was removed at user request. The `langsmith` package remains installed only as a transitive dependency of `langchain-core`; no tracing is configured or used.
 - Keep the feature set focused on the BRD. Do not add payments, fulfillment, real auth, etc.
@@ -40,101 +40,16 @@ The user will provide the real GENAI API key later. Do not commit any real key.
 - LangSmith integration has been removed from app config, dependencies, `.env.example`, tests and docs. The `langsmith` package remains installed only transitively through `langchain-core`.
 - `.env` does **not** exist yet. `.env.example` is present.
 - No commit has been made for the implementation. `git status` shows the whole project as untracked. Do not commit unless the user asks.
-- Backend tests:
-  - Last completed run: **11 passed, 3 failed**.
-  - The 3 failures were all in `tests/test_documents_rag.py` due to a helper bug: `make_pdf()` returned a string instead of a `Path`.
-  - That helper bug has been fixed, but the test suite has **not** been rerun successfully since.
-  - The follow-up run hung because of the RAG lock deadlock described below.
-- Post-LangSmith-removal checks: `ruff` passes, and the 9 non-RAG tests pass. RAG tests were not rerun because the deadlock below is still present.
+- Backend tests: **14 passed** after migrating policy retrieval to local SQLite FTS5. `ruff check app tests` passes.
+- The previous Hugging Face model download and Chroma vector store are no longer used. Existing Chroma data is not migrated; re-upload PDFs to build the FTS5 index.
 
-## Critical blocker to fix first
+## RAG implementation
 
-**File:** `app/services/rag.py`
-
-`get_vectorstore()` acquires `_lock`, then calls `get_embeddings()`. When embeddings are not loaded yet, `get_embeddings()` tries to acquire the same non-reentrant `_lock`. This deadlocks on the first PDF upload or RAG search.
-
-Relevant code:
-
-```python
-_lock = threading.Lock()
-
-def get_embeddings() -> HuggingFaceEmbeddings:
-    global _embeddings
-    if _embeddings is None:
-        with _lock:
-            if _embeddings is None:
-                ...
-
-def get_vectorstore() -> Chroma:
-    global _vectorstore
-    if _vectorstore is None:
-        with _lock:
-            if _vectorstore is None:
-                _vectorstore = Chroma(
-                    embedding_function=get_embeddings(),  # deadlocks here
-                    ...
-                )
-```
-
-**Recommended fix:** resolve embeddings before taking the vectorstore lock:
-
-```python
-def get_vectorstore() -> Chroma:
-    global _vectorstore
-    if _vectorstore is None:
-        embeddings = get_embeddings()
-        with _lock:
-            if _vectorstore is None:
-                _vectorstore = Chroma(
-                    collection_name="intellisupport_policies",
-                    embedding_function=embeddings,
-                    persist_directory=str(settings.chroma_dir),
-                )
-    return _vectorstore
-```
-
-Alternatively use `threading.RLock()`, but the explicit ordering is clearer.
-
-**After the fix:**
-
-1. Run the RAG tests with a generous timeout:
-   ```powershell
-   .venv\Scripts\python.exe -m pytest tests/test_documents_rag.py -q
-   ```
-   The first run may download the embedding model and take several minutes. That is expected.
-
-2. Run the full suite:
-   ```powershell
-   .venv\Scripts\python.exe -m pytest -q
-   ```
-
-3. Run backend lint:
-   ```powershell
-   .venv\Scripts\python.exe -m ruff check app tests
-   ```
-
-4. Run the frontend build:
-   ```powershell
-   cd frontend
-   npm run build
-   ```
-
-## Remaining work after the blocker
-
-1. Fix the RAG deadlock.
-2. Rerun RAG tests, full pytest, ruff, and frontend build.
-3. Add a sample text-based warranty PDF for the demo if desired, for example `samples/warranty_policy.pdf`. The README currently tells the user to upload any text-based policy PDF; no sample file exists yet.
-4. Start both services and verify the complete flow with the real GENAI key once the user provides it:
-   - Create a customer and a ticket.
-   - Upload a warranty PDF.
-   - Ask a policy question and verify citations.
-   - Ask for a replacement.
-   - Verify the ticket stays unchanged while the approval is pending.
-   - Approve, reject and edit from the manager console.
-   - Verify the final customer-visible response and ticket status.
-5. Check FastAPI static serving at `http://localhost:8000/` after `frontend/dist` exists.
-6. Update `README.md` only if behavior or commands change.
-7. Update this handoff file after major changes.
+- `app/services/rag.py` extracts PDF text, splits it into page-aware chunks, and indexes those chunks in `data/policy_index.sqlite3`.
+- Search uses SQLite FTS5 with BM25 ranking. It is local and requires no embedding model downloads or external retrieval service.
+- FTS5 is included in the project's Python SQLite build. The current environment confirmed FTS5 support.
+- Retrieval is keyword-based, not semantic; questions should include terms from the policy.
+- After changing RAG behavior, run the focused RAG tests, full pytest suite, Ruff, and frontend build.
 
 ## How to run
 
@@ -200,7 +115,7 @@ app/
     approvals.py   Manager-only approval list/decision endpoints
   services/
     agent.py       Agent tools, dynamic prompt, LLM, checkpointer
-    rag.py         PDF ingestion, Chroma retrieval (contains the deadlock)
+    rag.py         PDF ingestion and local SQLite FTS5/BM25 retrieval
     approvals.py   Approval validation and resume logic
 ```
 
@@ -266,10 +181,9 @@ The current customer ID is supplied through `SupportContext`; tools enforce owne
 | `GENAI_MODEL` | Model name, currently `gemini-4-neon` |
 | `MANAGER_API_KEY` | Manager authorization key |
 | `DATABASE_URL` | Default `sqlite:///data/intellisupport.db` |
-| `CHROMA_DIR` | Default `data/chroma_db` |
+| `RAG_INDEX_PATH` | Default `data/policy_index.sqlite3` |
 | `UPLOAD_DIR` | Default `documents/uploads` |
 | `CHECKPOINT_PATH` | Default `data/checkpoints.db` |
-| `EMBEDDING_MODEL` | Default `sentence-transformers/all-MiniLM-L6-v2` |
 | `ALLOWED_ORIGINS` | CORS origins |
 | `VITE_API_BASE_URL` | Optional frontend API base URL |
 

@@ -6,7 +6,7 @@ import pytest
 
 TEST_ROOT = Path(tempfile.mkdtemp(prefix="intellisupport-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
-os.environ["CHROMA_DIR"] = str(TEST_ROOT / "chroma")
+os.environ["RAG_INDEX_PATH"] = str(TEST_ROOT / "policy_index.sqlite3")
 os.environ["UPLOAD_DIR"] = str(TEST_ROOT / "uploads")
 os.environ["CHECKPOINT_PATH"] = str(TEST_ROOT / "checkpoints.db")
 os.environ["MANAGER_API_KEY"] = "test-manager-key"

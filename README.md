@@ -13,8 +13,8 @@ The project implements the requirements in `brdMain.docx` and `IntelliSupport_AI
 - Customer and ticket CRUD APIs with validation
 - Customer dashboard for tickets, status tracking and AI chat
 - Manager dashboard for PDF uploads and replacement approvals
-- PDF ingestion with page-aware chunking and embeddings
-- Semantic policy search backed by ChromaDB
+- PDF ingestion with page-aware chunking
+- Local SQLite FTS5 policy search ranked with BM25; no embedding model downloads
 - LangChain tool-calling agent with four tools
 - Human approval middleware that pauses `approve_replacement`
 - Approve, edit and reject flows with audit records
@@ -33,13 +33,10 @@ FastAPI + Pydantic
      |-- LangChain create_agent
      |     |-- get_ticket_status
      |     |-- create_ticket
-     |     |-- search_warranty_policy ---> ChromaDB
-     |     |                               ^
-     |     |                               |
-     |     |                     Sentence Transformers
-     |     |                               ^
-     |     |                               |
-     |     |                     PDF chunks from PyPDFLoader
+     |     |-- search_warranty_policy ---> SQLite FTS5 / BM25
+     |     |                                  ^
+     |     |                                  |
+     |     |                       PDF chunks from PyPDFLoader
      |     |
      |     |-- HumanInTheLoopMiddleware
      |     |-- LangGraph SQLite checkpointer
@@ -53,7 +50,7 @@ FastAPI + Pydantic
 | Database | SQLite, SQLAlchemy |
 | Agent | LangChain `create_agent` |
 | LLM | OpenAI-compatible `ChatOpenAI` gateway |
-| RAG | PyPDFLoader, recursive text splitter, Sentence Transformers, ChromaDB |
+| RAG | PyPDFLoader, recursive text splitter, SQLite FTS5 with BM25 ranking |
 | Human approval | `HumanInTheLoopMiddleware`, LangGraph SQLite checkpointer |
 | Frontend | React, TypeScript, Vite |
 | Runtime | Python 3.11, `uv`, Node.js |
@@ -65,8 +62,6 @@ FastAPI + Pydantic
 - Node.js 20+
 - An OpenAI-compatible GENAI endpoint, base URL, API key and model name
 - A text-based PDF policy document for the demo
-
-Python 3.15 is not recommended because some machine-learning dependencies may not provide compatible wheels yet.
 
 ## Quick start
 
@@ -149,14 +144,13 @@ Then restart the backend. FastAPI serves `frontend/dist` at <http://localhost:80
 | `GENAI_MODEL` | Chat model name, for example `gemini-4-neon` |
 | `MANAGER_API_KEY` | Manager key for document uploads and approval actions |
 | `DATABASE_URL` | SQLite URL, default `sqlite:///data/intellisupport.db` |
-| `CHROMA_DIR` | Chroma persistence directory, default `data/chroma_db` |
+| `RAG_INDEX_PATH` | Local FTS5 policy index, default `data/policy_index.sqlite3` |
 | `UPLOAD_DIR` | Uploaded PDF directory, default `documents/uploads` |
 | `CHECKPOINT_PATH` | LangGraph checkpoint database, default `data/checkpoints.db` |
-| `EMBEDDING_MODEL` | Sentence Transformers model, default `sentence-transformers/all-MiniLM-L6-v2` |
 | `ALLOWED_ORIGINS` | Comma-separated CORS origins |
 | `VITE_API_BASE_URL` | Optional frontend API base URL; empty means same origin |
 
-The first embedding run downloads the Sentence Transformers model. This can take several minutes.
+Policy retrieval uses SQLite FTS5 locally. It does not download an embedding model or call an external embedding service.
 
 ## Using the application
 
@@ -175,7 +169,7 @@ The first embedding run downloads the Sentence Transformers model. This can take
 
 1. Open the manager console.
 2. Enter the value of `MANAGER_API_KEY` to unlock it.
-3. Upload a text-based policy PDF. The PDF is chunked, embedded and stored in ChromaDB.
+3. Upload a text-based policy PDF. The PDF is chunked and indexed in the local SQLite FTS5 database.
 4. Open the pending approval queue.
 5. Inspect the proposed tool arguments, agent justification and retrieved evidence.
 6. Choose:
@@ -255,7 +249,7 @@ app/
     approvals.py
   services/
     agent.py           Agent tools, prompt, model and checkpointer
-    rag.py             PDF ingestion and Chroma retrieval
+    rag.py             PDF ingestion and SQLite FTS5/BM25 retrieval
     approvals.py       Validation and resume logic
 
 frontend/
@@ -272,7 +266,7 @@ frontend/
     styles.css
 
 tests/                 Backend API, RAG and approval tests
-data/                  Runtime SQLite, Chroma and checkpoints (gitignored)
+data/                  Runtime SQLite databases and checkpoints (gitignored)
 documents/uploads/     Uploaded policy PDFs (gitignored)
 ```
 
@@ -282,7 +276,7 @@ documents/uploads/     Uploaded policy PDFs (gitignored)
 |---|---|
 | Customers, tickets, approvals, documents | `data/intellisupport.db` |
 | Uploaded policy PDFs | `documents/uploads/` |
-| Embeddings and chunk metadata | `data/chroma_db/` |
+| Policy chunks and full-text index | `data/policy_index.sqlite3` |
 | Paused agent threads | `data/checkpoints.db` |
 
 ## Testing and checks
@@ -306,7 +300,7 @@ cd frontend
 npm run build
 ```
 
-The first RAG test can be slow because the embedding model is loaded and may be downloaded once. Later runs use the local cache.
+RAG tests and policy indexing use local SQLite FTS5 and do not download models.
 
 ## Troubleshooting
 
@@ -317,7 +311,7 @@ The first RAG test can be slow because the embedding model is loaded and may be 
 | Browser cannot reach the API | Make sure uvicorn is running on port 8000; the Vite dev server proxies to it |
 | CORS error in development | Add your frontend origin to `ALLOWED_ORIGINS` and restart the backend |
 | PDF upload returns `422` | Use a text-based PDF; scanned image-only PDFs have no extractable text |
-| PDF upload or first RAG search is slow | The embedding model is downloading/loading for the first time |
+| Policy answers miss related wording | FTS5 uses keyword matching; include policy terms such as "battery health" or "replacement" in the question |
 | Frontend served from FastAPI shows old files | Rebuild with `npm run build`, then restart the backend |
 | Database needs a clean reset | Stop the backend and delete the relevant files under `data/` |
 
@@ -328,13 +322,12 @@ This is an educational sprint MVP, not a production deployment.
 - Customer identity is selected in the UI; there is no end-user authentication.
 - Manager access uses a shared API key, not role-based accounts.
 - Payments, refunds, inventory, shipping and notifications are out of scope.
-- SQLite and local Chroma storage are intended for local demonstration.
+- SQLite and local FTS5 storage are intended for local demonstration.
 
 ## References
 
 - [FastAPI](https://fastapi.tiangolo.com/)
 - [LangChain](https://python.langchain.com/)
 - [LangGraph](https://langchain-ai.github.io/langgraph/)
-- [Chroma](https://www.trychroma.com/)
-- [Sentence Transformers](https://www.sbert.net/)
+- [SQLite FTS5](https://www.sqlite.org/fts5.html)
 - [Vite](https://vite.dev/)
