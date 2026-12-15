@@ -93,6 +93,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  closeTicket: (ticketId: number, customerId: number) =>
+    request<Ticket>(`/tickets/${ticketId}/close`, {
+      method: "POST",
+      body: JSON.stringify({ customer_id: customerId }),
+    }),
 
   sendChat: (payload: { customer_id: number; message: string; thread_id?: string }) =>
     request<ChatResponse>("/chat", { method: "POST", body: JSON.stringify(payload) }),

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Clock,
   Loader2,
+  LogOut,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Ticket as TicketIcon,
   User,
+  X,
 } from "lucide-react";
 import { api, ApiError } from "../api";
 import type {
@@ -126,10 +128,16 @@ export function CustomerDashboard({ notify }: Props) {
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [savingTicket, setSavingTicket] = useState(false);
   const [activeTicketId, setActiveTicketId] = useState<number | null>(null);
+  const [closingTicketId, setClosingTicketId] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selectedCustomer = customers.find((customer) => customer.id === selectedId) ?? null;
+
+  const logOutCustomer = () => {
+    localStorage.removeItem("resolvix-customer");
+    setSelectedId(null);
+  };
 
   const loadCustomers = useCallback(async () => {
     try {
@@ -296,6 +304,21 @@ export function CustomerDashboard({ notify }: Props) {
     inputRef.current?.focus();
   };
 
+  const closeCustomerTicket = async (ticket: Ticket) => {
+    if (selectedId === null || closingTicketId !== null) return;
+    setClosingTicketId(ticket.id);
+    try {
+      const closed = await api.closeTicket(ticket.id, selectedId);
+      setTickets((current) => current.map((item) => (item.id === closed.id ? closed : item)));
+      if (activeTicketId === ticket.id) setActiveTicketId(null);
+      notify(`Ticket #${ticket.id} closed.`, "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not close the ticket.", "error");
+    } finally {
+      setClosingTicketId(null);
+    }
+  };
+
   const handleCreateCustomer = async () => {
     if (!newCustomer.name.trim() || !newCustomer.email.trim()) {
       notify("Enter a name and email to create a customer.", "error");
@@ -394,6 +417,71 @@ export function CustomerDashboard({ notify }: Props) {
     );
   }
 
+  if (!selectedCustomer) {
+    return (
+      <div className="page customer-page">
+        <header className="page-header">
+          <div>
+            <div className="eyebrow">
+              <span className="eyebrow-dot" /> Customer portal
+            </div>
+            <h1>Choose a customer profile</h1>
+            <p className="page-subtitle">
+              This demo uses profile selection, not real customer sign-in.
+            </p>
+          </div>
+          <div className="header-actions">
+            <div className="customer-picker">
+              <div className="avatar avatar-sm">?</div>
+              <div className="customer-picker-copy">
+                <label htmlFor="customer-select">Customer profile</label>
+                <div className="select-wrap">
+                  <select
+                    id="customer-select"
+                    value=""
+                    onChange={(event) =>
+                      setSelectedId(event.target.value ? Number(event.target.value) : null)
+                    }
+                  >
+                    <option value="">Select a customer</option>
+                    {customers.map((customer) => (
+                      <option key={customer.id} value={customer.id}>
+                        {customer.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={15} />
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={() => setCustomerModalOpen(true)}
+            >
+              <User size={16} /> New customer
+            </button>
+          </div>
+        </header>
+        <div className="empty-hero glass-panel">
+          <div className="empty-hero-icon">
+            <User size={28} />
+          </div>
+          <h2>You’re logged out</h2>
+          <p>Select a customer profile to continue, or create a new demo profile.</p>
+        </div>
+        <CustomerModal
+          open={customerModalOpen}
+          saving={savingCustomer}
+          value={newCustomer}
+          onChange={setNewCustomer}
+          onClose={() => setCustomerModalOpen(false)}
+          onSubmit={() => void handleCreateCustomer()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="page customer-page">
       <header className="page-header">
@@ -414,13 +502,16 @@ export function CustomerDashboard({ notify }: Props) {
           <div className="customer-picker">
             <div className="avatar avatar-sm">{initials(selectedCustomer?.name ?? "?")}</div>
             <div className="customer-picker-copy">
-              <label htmlFor="customer-select">Signed in as</label>
+              <label htmlFor="customer-select">Customer profile</label>
               <div className="select-wrap">
                 <select
                   id="customer-select"
                   value={selectedId ?? ""}
-                  onChange={(event) => setSelectedId(Number(event.target.value))}
+                  onChange={(event) =>
+                    setSelectedId(event.target.value ? Number(event.target.value) : null)
+                  }
                 >
+                  <option value="">Select a customer</option>
                   {customers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
                       {customer.name}
@@ -437,6 +528,15 @@ export function CustomerDashboard({ notify }: Props) {
             onClick={() => setCustomerModalOpen(true)}
           >
             <User size={16} /> New customer
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={logOutCustomer}
+            title="Log out"
+            aria-label="Log out"
+          >
+            <LogOut size={17} />
           </button>
         </div>
       </header>
@@ -495,25 +595,43 @@ export function CustomerDashboard({ notify }: Props) {
               </div>
             )}
             {tickets.map((ticket) => (
-              <button
-                type="button"
-                key={ticket.id}
-                className={`ticket-card ${activeTicketId === ticket.id ? "ticket-active" : ""}`}
-                onClick={() => askAboutTicket(ticket)}
-              >
-                <div className="ticket-card-top">
-                  <span className="ticket-id">#{ticket.id}</span>
-                  <StatusBadge status={ticket.status} />
-                </div>
-                <strong>{ticket.subject}</strong>
-                <p>{truncate(ticket.description, 105)}</p>
-                <div className="ticket-card-foot">
-                  <span>{formatDate(ticket.created_at)}</span>
-                  <span className="ask-link">
-                    Ask agent <ArrowRight size={13} />
-                  </span>
-                </div>
-              </button>
+              <div className="ticket-card-actions" key={ticket.id}>
+                <button
+                  type="button"
+                  className={`ticket-card ${activeTicketId === ticket.id ? "ticket-active" : ""}`}
+                  onClick={() => askAboutTicket(ticket)}
+                >
+                  <div className="ticket-card-top">
+                    <span className="ticket-id">#{ticket.id}</span>
+                    <StatusBadge status={ticket.status} />
+                  </div>
+                  <strong>{ticket.subject}</strong>
+                  <p>{truncate(ticket.description, 105)}</p>
+                  <div className="ticket-card-foot">
+                    <span>{formatDate(ticket.created_at)}</span>
+                    <span className="ask-link">
+                      Ask agent <ArrowRight size={13} />
+                    </span>
+                  </div>
+                </button>
+                {(ticket.status === "open" || ticket.status === "in_progress") && (
+                  <button
+                    type="button"
+                    className="ticket-close-button"
+                    onClick={() => void closeCustomerTicket(ticket)}
+                    disabled={closingTicketId !== null}
+                    title={`Close ticket #${ticket.id}`}
+                    aria-label={`Close ticket #${ticket.id}`}
+                  >
+                    {closingTicketId === ticket.id ? (
+                      <Loader2 size={15} className="spin" />
+                    ) : (
+                      <X size={15} />
+                    )}
+                    <span>{closingTicketId === ticket.id ? "Closing" : "Close"}</span>
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>

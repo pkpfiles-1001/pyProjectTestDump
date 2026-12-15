@@ -3,8 +3,10 @@ import {
   Activity,
   Bot,
   MessageSquare,
+  Moon,
   ShieldCheck,
   Sparkles,
+  Sun,
 } from "lucide-react";
 import { api } from "./api";
 import type { Health } from "./types";
@@ -13,16 +15,27 @@ import { ManagerDashboard } from "./components/ManagerDashboard";
 import { ToastStack, useToasts } from "./components/Toasts";
 
 type View = "customer" | "manager";
+type Theme = "light" | "dark";
 
 function readView(): View {
   return window.location.hash.replace("#", "") === "manager" ? "manager" : "customer";
 }
 
+function readTheme(): Theme {
+  return window.localStorage.getItem("resolvix-theme") === "dark" ? "dark" : "light";
+}
+
 export default function App() {
   const [view, setView] = useState<View>(readView);
+  const [theme, setTheme] = useState<Theme>(readTheme);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState(false);
   const { toasts, notify, dismiss } = useToasts();
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("resolvix-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const onHashChange = () => setView(readView());
@@ -80,6 +93,16 @@ export default function App() {
             <span className="brand-name">Resolvix</span>
             <span className="brand-sub">IntelliSupport AI</span>
           </div>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+            aria-pressed={theme === "dark"}
+            title={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+          >
+            {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+          </button>
         </div>
 
         <div className="nav-block">
